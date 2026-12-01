@@ -22,6 +22,13 @@ WHAT'S NEW FOR KOSSAN
      transactions and a second run are blocked with a message.
    - "Missing depreciation" check now works: an asset with a month without depreciation stops
      with "Missing depreciation on ..." until that month is run (see Step 2).
+   - "Last Run Result" button: shows how the last run ended, also after the user closed the portal
+     during "Run in Background". While a run is going, opening the Depreciation Widget shows the progress.
+   - Each asset is saved completely or not at all: if the SQL connection is lost or the SQL process is
+     killed during a run, that asset is rolled back (no half journal). The run reconnects by itself
+     (3 tries); if the database stays unreachable it stops with "Database connection lost after X of Y".
+   - Continue: a stopped / interrupted run shows "Continue (n)" - it runs the same period for the assets
+     not processed yet and the ones with errors only. "Re-run Errors (n)" for a run that finished with errors.
 2. Posting Widget: Preview / Post filter by Plant and Project Code / Department / Cost Centre D3-D5.
 3. Data Import (Excel / CSV) for F/A Class, Group, Master, Indicator, Location and all transactions,
    with "Run Simulation" and a result summary window.
@@ -32,11 +39,18 @@ WHAT'S NEW FOR KOSSAN
        Documents file put that key on every document row of that asset.
      - Import: asset file as "Header File", Referenced Documents file as "Lines File".
        Assets without documents: leave "Import Doc No." blank. The asset file alone still works.
+   New "Import Mode" for master data (Class, Group, Indicator, Location, Fixed Asset Master):
+     - Add New: every row is a new record (as before).
+     - Update Existing: each row finds the record by its code (F/A Code, ...) and changes only the
+       columns that are filled in (empty cells keep the current value). Fields locked on the asset
+       screen (e.g. cost / dates of an asset with posted transactions) cannot be changed.
+       Fixed Asset Master: Referenced Documents in the Lines File are ADDED to the asset's existing
+       documents (nothing is deleted). An asset row with only F/A Code + Import Doc No. just adds documents.
 4. Duplicate (Fixed Asset Master) also copies the asset's Referenced Documents.
 5. Password Administration (password rules, expiry, lock after failed logons).
    Unlock: Profile > Staff > open the user > Edit > untick "Locked" > Save.
 6. Confirmation popups, Crystal report viewer no longer moves right on Next Page.
-7. Reset Database also clears the depreciation run log.
+7. Reset Database also clears the depreciation run log (history, asset lists, error lists).
 8. General Settings: new "Project" caption (above Cost Centre D1). The patch sets it to "Plant".
    All captions (Plant, Project Code, Department, Area Code, ...) can now be changed in
    General Settings without a program change; "Plant" gives "Plant", "Plant From", "Plant To".
@@ -88,6 +102,9 @@ Step 4 - Program files
       backing up the old one. Kossan's own reports (F/A Listing with Components, F/A Listing -
       Details) are not in this patch - keep the ones on the server.
    e. Do NOT replace Web.config. Edit it as in Step 5.
+   f. Recommended: IIS Manager > Application Pools > the Fixed Asset pool > Advanced Settings >
+      Idle Time-out (minutes) = 0 (default 20). IIS stops an idle site after 20 minutes without users,
+      which could cut off a long depreciation run in the background (if so: Last Run Result > Continue).
 
 Step 5 - Web.config (edit, do not replace; keep the server's connection string)
    a. In <configSections> <sectionGroup name="devExpress"> add:
@@ -110,7 +127,7 @@ Step 6 - Test (log in to a Kossan company)
    [ ] Fixed Asset Reports > F/A Listing > Preview opens; Next Page does not move the report.
    [ ] Posting Widget > Preview (do not click Post unless the client wants to post).
    [ ] Depreciation Widget > Run Depreciation on the next month (or a test copy): progress window,
-       then summary.
+       then summary. Then "Last Run Result" shows that summary again.
    [ ] Data Import > Write Off > Run Simulation with a small file.
    [ ] Fixed Asset Master > open an asset with Referenced Documents > Duplicate: the new asset's
        Referenced Document tab shows the same documents (Cancel if you do not want to keep it).
@@ -123,6 +140,9 @@ preview, Data Import simulation, F/A Listing report, new Disposal form, database
 Duplicate with Referenced Documents (saved, 3 of 3 copied), asset import with Referenced Documents
 (simulation with errors, real import: 2 / 0 / 1 documents), template download (.zip, 2 files).
 Not tested: Post to SAP, real import, Kossan's own server-only reports.
+01/12/2026, on a copy of FA_NewIQ: Update Existing for Fixed Asset Master (name changed; 2 Referenced
+Documents added to an asset that had 4 -> 6, other documents kept). Depreciation run recovery
+(kill / lost connection, Continue) tested on the standard program with 9,700 assets.
 
 
 IF SOMETHING GOES WRONG
@@ -133,7 +153,7 @@ IF SOMETHING GOES WRONG
 
 FILES IN THIS PATCH
 -------------------
-Run this Script at your FA DB to patch.sql                   - database patch (parts 0-8 in one file)
+Run this Script at your FA DB to patch.sql                   - database patch (parts 0-9 in one file)
 Optional - Check missing depreciation before patch (read-only).sql
 Copy and Replace Files ... bin folder\                       - program DLLs (Kossan V6 build)
 Copy and Replace Files ... main folder\                      - pages, crystalreportviewers13, F/A Label report

@@ -8,6 +8,7 @@
     //   ?run=N&status=1   progress / result as JSON (polled every second)
     //   ?active=1         {"run": id of the run in progress, or 0}
     //   ?run=N&stop=1     Stop (POST) - the run stops after the current asset
+    //   ?run=N&continue=1 Continue (POST) - new run with the assets not done yet; {"run": new id} or {"error": ...}
     //   ?run=N&csv=1      all error lines as CSV
     // Only for a logged-on user (forms authentication) and only this session's company database.
 
@@ -55,6 +56,18 @@
             return;
         }
 
+        if (Request.QueryString["continue"] == "1" && Request.HttpMethod == "POST")
+        {
+            string user = Session[DeprnRunner.SessionUserKey] as string;
+            if (string.IsNullOrEmpty(user)) { Json("{\"error\":\"Session expired - please open the Depreciation Widget again.\"}"); return; }
+            string msg;
+            int newRun = 0;
+            try { newRun = DeprnRunner.Continue(cs, RunId, user, out msg); }
+            catch (Exception ex) { msg = ex.Message; }
+            Json(newRun > 0 ? "{\"run\":" + newRun + "}" : "{\"error\":" + J(msg) + "}");
+            return;
+        }
+
         if (Request.QueryString["csv"] == "1")
         {
             var sb = new StringBuilder("F/A Code,Error\r\n");
@@ -89,6 +102,11 @@
               .Append(",\"started\":").Append(J(s.Started))
               .Append(",\"note\":").Append(J(s.Note))
               .Append(",\"stopRequested\":").Append(s.StopRequested ? "true" : "false")
+              .Append(",\"continueOf\":").Append(s.ContinueOf)
+              .Append(",\"continuedBy\":").Append(s.ContinuedBy)
+              .Append(",\"notProcessed\":").Append(s.NotProcessed)
+              .Append(",\"errorAssets\":").Append(s.ErrorAssets)
+              .Append(",\"canContinue\":").Append(s.CanContinue ? "true" : "false")
               .Append(",\"errorLines\":[");
             for (int i = 0; i < s.ErrorLines.Count; i++)
                 sb.Append(i == 0 ? "" : ",").Append("[").Append(J(s.ErrorLines[i][0])).Append(",").Append(J(s.ErrorLines[i][1])).Append("]");
@@ -132,6 +150,8 @@
   button.primary { background: #ffe8a0; border-color: #c9a227; }
   button:disabled { opacity: .5; cursor: default; }
   a { color: #1f5fa8; }
+  .cont { margin-top: 10px; padding: 8px 10px; background: #fff7e0; border: 1px solid #e3c46a; border-radius: 2px; }
+  .cont.info { background: #eef3fa; border-color: #c5d3e4; }
 </style>
 </head>
 <body>
@@ -145,6 +165,7 @@
       <div id="count"></div>
       <table class="kv" id="kv"></table>
       <div class="note" id="note"></div>
+      <div class="cont" id="cont" style="display:none"></div>
       <div class="errs" id="errs" style="display:none">
         <b>Error Details</b> &nbsp;<span id="errcsv"></span>
         <div class="errtools">
@@ -159,6 +180,7 @@
     </div>
   </div>
   <div class="foot">
+    <button id="continue" class="primary" style="display:none">Continue</button>
     <button id="stop" style="display:none">Stop</button>
     <button id="hide" style="display:none" title="The run continues; open the Depreciation Widget again to see it">Run in Background</button>
     <button id="ok" class="primary" style="display:none">OK</button>
@@ -174,6 +196,22 @@
                       return (h ? h + ' h ' : '') + (h || m ? m + ' min ' : '') + s + ' s'; }
   function close() { try { window.top.FT_CloseDeprnProgress(); } catch (e) { } }
   $('ok').onclick = close;
+  $('continue').onclick = function () {
+    $('continue').disabled = true; $('continue').textContent = 'Starting...';
+    var x = new XMLHttpRequest(); x.open('POST', base + '?run=' + run + '&continue=1', true);
+    x.onload = function () {
+      var r = {}; try { r = JSON.parse(x.responseText); } catch (e) { r = { error: 'Could not start Continue.' }; }
+      if (r.run > 0) {
+        try { window.top.FT_DeprnShownRun = r.run; } catch (e) { }
+        location.replace(base + '?run=' + r.run + '&t=' + new Date().getTime());
+      } else {
+        $('continue').disabled = false; $('continue').textContent = 'Continue';
+        $('cont').className = 'cont'; $('cont').style.display = ''; $('cont').textContent = r.error || 'Could not start Continue.';
+      }
+    };
+    x.onerror = function () { $('continue').disabled = false; $('continue').textContent = 'Continue'; };
+    x.send();
+  };
   $('hide').onclick = close;
   $('stop').onclick = function () {
     if (!stopArmed) { stopArmed = true; $('stop').textContent = 'Click again to stop'; return; }
@@ -186,7 +224,7 @@
     if (s.error) { $('msg').textContent = s.error; $('main').style.display = 'none'; $('ok').style.display = ''; return; }
     $('msg').style.display = 'none'; $('main').style.display = '';
     $('period').textContent = s.period;
-    $('who').textContent = '(started by ' + s.startBy + ', ' + s.started + ')';
+    $('who').textContent = '(run ' + s.run + ', started by ' + s.startBy + ', ' + s.started + (s.continueOf ? ', continues run ' + s.continueOf : '') + ')';
     var pct = s.total > 0 ? Math.floor(s.done * 100 / s.total) : 0;
     $('bar').firstChild.style.width = (s.state === 'running' ? pct : 100) + '%';
     if (s.state === 'running') {
@@ -196,6 +234,7 @@
       $('kv').innerHTML = row('Errors so far', n(s.errors)) + row('Elapsed', dur(s.elapsed)) + row('Time left (estimate)', left === null ? '-' : '~ ' + dur(left));
       $('note').textContent = s.stopRequested ? 'Stopping after the current asset...' : 'You may close this window - the run continues on the server.';
       $('stop').style.display = s.stopRequested ? 'none' : ''; $('hide').style.display = ''; $('ok').style.display = 'none';
+      $('continue').style.display = 'none'; $('cont').style.display = 'none';
       return true;
     }
     // finished / stopped / interrupted: summary
@@ -203,8 +242,27 @@
     $('title').textContent = titles[s.state] || 'Depreciation';
     $('bar').className = 'bar ' + (s.state === 'finished' && s.errors === 0 ? 'done' : 'err');
     $('count').innerHTML = '<b>' + n(s.done) + '</b> / ' + n(s.total) + ' assets processed';
+    var notDone = s.total - s.generated - s.skipped - s.errors;
     $('kv').innerHTML = row('Assets in Run', n(s.total)) + row('Generated', n(s.generated)) +
-                        row('Skipped', n(s.skipped) + '') + row('Errors', n(s.errors)) + row('Time Taken', dur(s.elapsed));
+                        row('Skipped', n(s.skipped) + '') + row('Errors', n(s.errors)) +
+                        (notDone > 0 && s.state !== 'finished' ? row('Not Processed', n(notDone)) : '') + row('Time Taken', dur(s.elapsed));
+    // Continue: only the assets not done yet (not processed + errors)
+    var c = $('cont');
+    if (s.canContinue) {
+      var parts = [];
+      if (s.notProcessed > 0) parts.push(n(s.notProcessed) + ' asset(s) not processed');
+      if (s.errorAssets > 0) parts.push(n(s.errorAssets) + ' asset(s) with errors');
+      c.className = 'cont'; c.style.display = '';
+      c.innerHTML = '<b>' + esc(parts.join(' and ')) + '.</b> Continue runs the same period again for these assets only. ' +
+                    'Assets already generated or skipped are not touched.' +
+                    (s.errorAssets > 0 ? '<br>Fix the errors listed below first (e.g. a missing month), otherwise they fail again.' : '');
+      $('continue').style.display = ''; $('continue').disabled = false;
+      $('continue').textContent = s.notProcessed > 0 ? 'Continue (' + n(s.notProcessed + s.errorAssets) + ')' : 'Re-run Errors (' + n(s.errorAssets) + ')';
+    } else if (s.continuedBy > 0) {
+      c.className = 'cont info'; c.style.display = '';
+      c.innerHTML = 'This run was continued in <a href="' + base + '?run=' + s.continuedBy + '">run ' + s.continuedBy + '</a>.';
+      $('continue').style.display = 'none';
+    } else { c.style.display = 'none'; $('continue').style.display = 'none'; }
     $('note').textContent = s.note || '';
     if (s.errors > 0) {
       $('errs').style.display = '';

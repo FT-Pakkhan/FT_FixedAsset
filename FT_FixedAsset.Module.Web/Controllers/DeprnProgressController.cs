@@ -1,6 +1,8 @@
-using System.Web;
+﻿using System.Web;
 using DevExpress.ExpressApp;
+using DevExpress.ExpressApp.Actions;
 using DevExpress.ExpressApp.Web;
+using DevExpress.Persistent.Base;
 using FT_FixedAsset.Module.BusinessObjects;
 using FT_FixedAsset.Module.Controllers;
 
@@ -11,9 +13,39 @@ namespace FT_FixedAsset.Module.Web.Controllers
     /// - On the Depreciation Widget page: defines the overlay and opens it whenever a run is in progress
     ///   (also when the user comes back to the page during a run).
     /// - Run Depreciation (after "Yes") opens it at once through DeprnRunner.ShowProgress.
+    /// - "Last Run Result" opens the window on the latest run (summary, errors, Continue).
     /// </summary>
     public class DeprnProgressController : ObjectViewController<DetailView, DeprnWidget>
     {
+        private readonly SimpleAction lastRun;
+
+        public DeprnProgressController()
+        {
+            lastRun = new SimpleAction(this, "DeprnLastRun", PredefinedCategory.Unspecified)
+            {
+                Caption = "Last Run Result",
+                ImageName = "Action_ShowItemOnDashboard",
+                ToolTip = "Show how the last depreciation run ended (also after the portal was closed); continue it if it did not finish"
+            };
+            lastRun.Execute += LastRun_Execute;
+        }
+
+        private void LastRun_Execute(object sender, SimpleActionExecuteEventArgs e)
+        {
+            GenController genCon = Frame.GetController<GenController>();
+            if (genCon == null) return;
+            int runId = 0;
+            try { runId = DeprnRunner.LastRunId(genCon.getConnectionString()); } catch { }
+            if (runId <= 0)
+            {
+                genCon.MsgBox(InformationType.Info, "Last Run Result", "No depreciation run found yet.");
+                return;
+            }
+            if (WebWindow.CurrentRequestWindow != null)
+                WebWindow.CurrentRequestWindow.RegisterStartupScript("FTDeprnLast" + runId,
+                    "try{ var w = window.top; w.FT_DeprnClosedRun = 0; (w.FT_ShowDeprnProgress || function(){})(" + runId + "); }catch(e){}", true);
+        }
+
         static DeprnProgressController()
         {
             DeprnRunner.ShowProgress = runId =>
@@ -32,7 +64,10 @@ namespace FT_FixedAsset.Module.Web.Controllers
             // the progress page reads this session's company database
             GenController genCon = Frame.GetController<GenController>();
             if (genCon != null && HttpContext.Current != null && HttpContext.Current.Session != null)
+            {
                 HttpContext.Current.Session[DeprnRunner.SessionConnKey] = genCon.getConnectionString();
+                HttpContext.Current.Session[DeprnRunner.SessionUserKey] = SecuritySystem.CurrentUserName;   // Continue runs as this user
+            }
 
             if (WebWindow.CurrentRequestWindow != null)
                 WebWindow.CurrentRequestWindow.RegisterStartupScript("FTDeprnProgress", OverlayScript(VirtualPathUtility.ToAbsolute("~/DeprnProgress.aspx")), true);

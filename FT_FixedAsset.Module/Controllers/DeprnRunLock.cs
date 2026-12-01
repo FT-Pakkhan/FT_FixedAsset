@@ -58,7 +58,18 @@ IF OBJECT_ID('dbo.FTS11DRL1') IS NULL
         FACode    NVARCHAR(200) NULL,
         Message   NVARCHAR(1000) NULL,
         CONSTRAINT PK_FTS11DRL1 PRIMARY KEY (RunEntry, LineNum)
-    );";
+    );
+IF OBJECT_ID('dbo.FTS11DRL2') IS NULL
+    CREATE TABLE dbo.FTS11DRL2 (                     -- asset list of a run with the result per asset (Continue)
+        RunEntry  INT NOT NULL,
+        Seq       INT NOT NULL,
+        FAKey     INT NOT NULL,
+        FACode    NVARCHAR(200) NULL,
+        Result    NCHAR(1) NULL,                     -- G generated, S skipped, E error, NULL not processed
+        CONSTRAINT PK_FTS11DRL2 PRIMARY KEY (RunEntry, Seq)
+    );
+IF COL_LENGTH('dbo.FTS11ODRL', 'ContOf') IS NULL
+    ALTER TABLE dbo.FTS11ODRL ADD ContOf INT NULL;   -- run continued by this run";
 
         // marks runs without progress for StaleMinutes as interrupted
         private static readonly string ExpireSql =

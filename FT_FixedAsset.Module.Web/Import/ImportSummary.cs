@@ -15,6 +15,7 @@ namespace FT_FixedAsset.Module.Web.Import
 
         public string Caption;        // e.g. "Location"
         public bool Simulation;
+        public bool Update;           // Update Existing (master data)
         public bool Success;
         public bool Committed;
         public string FileName;
@@ -32,16 +33,18 @@ namespace FT_FixedAsset.Module.Web.Import
             get
             {
                 if (Simulation) return Success ? "Simulation Passed" : "Simulation Failed";
+                if (Update) return Committed ? "Update Completed" : "Update Failed";
                 return Committed ? "Import Completed" : "Import Failed";
             }
         }
 
-        public static ImportSummary From(ImportEngine engine, ImportDefinition def, bool simulation,
+        public static ImportSummary From(ImportEngine engine, ImportDefinition def, bool update, bool simulation,
                                          string fileName, string linesFileName, string startBy, DateTime started, double seconds)
         {
             var s = new ImportSummary
             {
-                Caption = def.Caption,
+                Caption = def.Caption + (update ? " (Update Existing)" : ""),
+                Update = update,
                 Simulation = simulation,
                 Success = engine.Success,
                 Committed = engine.Committed,
