@@ -78,12 +78,20 @@ namespace FT_FixedAsset.Module.Web.Import
         [XafDisplayName("Revalue Residual Value")] RevalueResidualValue
     }
 
+    /// <summary>Master data: add new records, or update existing ones found by their code.</summary>
+    public enum ImportMode
+    {
+        [XafDisplayName("Add New")] AddNew,
+        [XafDisplayName("Update Existing")] UpdateExisting
+    }
+
     /// <summary>The "Data Import" screen (navigation group after Widgets).</summary>
     [DomainComponent]
     [XafDisplayName("Import Data")]
     [ImageName("Action_Export_ToExcel")]
     [NavigationItem("Data Import")]
     [Appearance("DataImport_HideLinesFile", AppearanceItemType = "ViewItem", TargetItems = "LinesFile", Criteria = "IsTransaction = False", Visibility = ViewItemVisibility.Hide, Context = "DetailView")]
+    [Appearance("DataImport_HideMode", AppearanceItemType = "ViewItem", TargetItems = "Mode", Criteria = "IsTransaction = True", Visibility = ViewItemVisibility.Hide, Context = "DetailView")]
     public class DataImport : INotifyPropertyChanged
     {
         public DataImport()
@@ -120,6 +128,17 @@ namespace FT_FixedAsset.Module.Web.Import
                 ImportDefinition d = ImportDefinitions.Find(ImportInto);
                 return d != null && d.IsTransaction;
             }
+        }
+
+        private ImportMode mode;
+        /// <summary>Master data only (transactions are always new documents).</summary>
+        [Index(15), XafDisplayName("Import Mode")]
+        [ImmediatePostData]
+        [ToolTip("Add New: every row is a new record. Update Existing: each row finds the record by its code (e.g. F/A Code) and changes only the columns filled in.")]
+        public ImportMode Mode
+        {
+            get { return mode; }
+            set { if (mode == value) return; mode = value; OnPropertyChanged("Mode"); }
         }
 
         [Index(20), XafDisplayName("Header File")]
@@ -163,6 +182,9 @@ namespace FT_FixedAsset.Module.Web.Import
                        "Transactions: the template is a .zip with a HEADER file (one row per document) and a LINES file (one row per asset), " +
                        "linked by 'Import Doc No.' - choose the header file as 'Header File' and the lines file as 'Lines File'. " +
                        "(A single file with header + line columns on each row also works - leave 'Lines File' empty.) " +
+                       "Update Existing (master data): each row finds the record by its code (F/A Code, Group Code, Class Code, Indicator Code, Location Code) " +
+                       "and changes only the columns that are filled in - empty cells keep the current value. Fields that are locked on the screen " +
+                       "(e.g. cost and dates of an asset that already has transactions) cannot be changed. " +
                        "All rows are validated first - if any row has an error, nothing is saved.";
             }
         }

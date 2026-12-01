@@ -11,11 +11,12 @@
                                                           sp_FTS11_RegenerateView, SE_FASvrTyp)
      1. Password Administration tables / columns          (FTS11OPPA, FTS11OUPH, SystemUsers)
      2. Depreciation speed-up indexes                     (FTS11JDT1)
-     3. Depreciation run log / progress / error list      (FTS11ODRL, FTS11DRL1)
+     3. Depreciation run log / progress / error list /    (FTS11ODRL, FTS11DRL1, FTS11DRL2)
+        asset list per run (Last Run Result, Continue)
      4. Run Depreciation asset list with all filters      (FTS_fn_FADeprList, 31 parameters)
      5. Posting Widget Project / Cost Centre D1-D5 filter (sp_FTS11_PrepareJEPreview)
      6. Corrected "Missing depreciation" check            (sp_FTS11_GenerateDeprn)
-     7. Reset Database also clears the run log            (sp_FTS11_ResetDatabase, 2 lines added)
+     7. Reset Database also clears the run log            (sp_FTS11_ResetDatabase, lines added)
      8. Company Setup: Project caption                    (FTS11OADM.U_PrjCapt)
 
    BEFORE running:
@@ -1356,6 +1357,18 @@ IF OBJECT_ID('dbo.FTS11DRL1') IS NULL
         Message   NVARCHAR(1000) NULL,
         CONSTRAINT PK_FTS11DRL1 PRIMARY KEY (RunEntry, LineNum)
     );
+-- asset list of every run with the result per asset (Last Run Result / Continue)
+IF OBJECT_ID('dbo.FTS11DRL2') IS NULL
+    CREATE TABLE dbo.FTS11DRL2 (
+        RunEntry  INT NOT NULL,
+        Seq       INT NOT NULL,
+        FAKey     INT NOT NULL,
+        FACode    NVARCHAR(200) NULL,
+        Result    NCHAR(1) NULL,          -- G generated, S skipped, E error, NULL not processed
+        CONSTRAINT PK_FTS11DRL2 PRIMARY KEY (RunEntry, Seq)
+    );
+IF COL_LENGTH('dbo.FTS11ODRL', 'ContOf') IS NULL
+    ALTER TABLE dbo.FTS11ODRL ADD ContOf INT NULL;   -- the run this run continues
 PRINT 'Depreciation run log OK on ' + DB_NAME();
 /* Release a stuck run manually (normally not needed, it expires after 10 minutes without progress):
    UPDATE dbo.FTS11ODRL SET Status = 'X', EndDate = GETDATE(), Note = 'Released manually' WHERE Status = 'R';  */
@@ -2254,7 +2267,22 @@ BEGIN
         PRINT DB_NAME() + ': sp_FTS11_ResetDatabase now also clears the depreciation run log.';
     END TRY
     BEGIN CATCH
-        PRINT DB_NAME() + ': sp_FTS11_ResetDatabase NOT changed (' + ERROR_MESSAGE() + '). Add the 2 DELETE lines by hand.';
+        PRINT DB_NAME() + ': sp_FTS11_ResetDatabase NOT changed (' + ERROR_MESSAGE() + '). Add the DELETE lines by hand.';
+    END CATCH
+END
+GO
+-- also the run asset list (FTS11DRL2), on databases where the lines above are already in
+DECLARE @def NVARCHAR(MAX) = OBJECT_DEFINITION(OBJECT_ID('dbo.sp_FTS11_ResetDatabase'));
+IF @def LIKE '%DELETE FROM FTS11DRL1%' AND @def NOT LIKE '%FTS11DRL2%' AND PATINDEX('%CREATE PROC%', @def) > 0
+BEGIN
+    SET @def = STUFF(@def, CHARINDEX('DELETE FROM FTS11DRL1', @def), 0, 'DELETE FROM FTS11DRL2' + CHAR(13) + CHAR(10) + CHAR(9));
+    SET @def = STUFF(@def, PATINDEX('%CREATE PROC%', @def), LEN('CREATE'), 'ALTER');
+    BEGIN TRY
+        EXEC (@def);
+        PRINT DB_NAME() + ': sp_FTS11_ResetDatabase now also clears the run asset list.';
+    END TRY
+    BEGIN CATCH
+        PRINT DB_NAME() + ': sp_FTS11_ResetDatabase NOT changed (' + ERROR_MESSAGE() + '). Add DELETE FROM FTS11DRL2 by hand.';
     END CATCH
 END
 GO
@@ -2281,11 +2309,12 @@ SELECT DB_NAME() AS [Database],
               AND COL_LENGTH('dbo.SystemUsers','FailedLogonCount') IS NOT NULL THEN 'OK' ELSE 'MISSING' END AS [1 Password Admin],
     CASE WHEN (SELECT COUNT(*) FROM sys.indexes WHERE object_id = OBJECT_ID('dbo.FTS11JDT1')
                AND name IN ('IX_FTS11JDT1_FAKey','IX_FTS11JDT1_DocEntry')) = 2 THEN 'OK' ELSE 'MISSING' END AS [2 Indexes],
-    CASE WHEN COL_LENGTH('dbo.FTS11ODRL','StopReq') IS NOT NULL AND OBJECT_ID('dbo.FTS11DRL1') IS NOT NULL THEN 'OK' ELSE 'MISSING' END AS [3 Run Log],
+    CASE WHEN COL_LENGTH('dbo.FTS11ODRL','StopReq') IS NOT NULL AND OBJECT_ID('dbo.FTS11DRL1') IS NOT NULL
+              AND OBJECT_ID('dbo.FTS11DRL2') IS NOT NULL AND COL_LENGTH('dbo.FTS11ODRL','ContOf') IS NOT NULL THEN 'OK' ELSE 'MISSING' END AS [3 Run Log],
     CASE WHEN (SELECT COUNT(*) FROM sys.parameters WHERE object_id = OBJECT_ID('dbo.FTS_fn_FADeprList')) = 31 THEN 'OK' ELSE 'MISSING' END AS [4 FADeprList],
     CASE WHEN (SELECT COUNT(*) FROM sys.parameters WHERE object_id = OBJECT_ID('dbo.sp_FTS11_PrepareJEPreview')) = 29 THEN 'OK' ELSE 'MISSING' END AS [5 JE Preview],
     CASE WHEN OBJECT_DEFINITION(OBJECT_ID('dbo.sp_FTS11_GenerateDeprn')) LIKE '%2026-11-22%' THEN 'OK' ELSE 'MISSING' END AS [6 Missing Check],
-    CASE WHEN OBJECT_DEFINITION(OBJECT_ID('dbo.sp_FTS11_ResetDatabase')) LIKE '%FTS11DRL1%' THEN 'OK' ELSE 'MISSING' END AS [7 Reset DB],
+    CASE WHEN OBJECT_DEFINITION(OBJECT_ID('dbo.sp_FTS11_ResetDatabase')) LIKE '%FTS11DRL2%' THEN 'OK' ELSE 'MISSING' END AS [7 Reset DB],
     CASE WHEN COL_LENGTH('dbo.FTS11OADM','U_PrjCapt') IS NOT NULL THEN 'OK' ELSE 'MISSING' END AS [8 Project Caption];
 PRINT 'Version Patch V6 finished on ' + DB_NAME();
 GO

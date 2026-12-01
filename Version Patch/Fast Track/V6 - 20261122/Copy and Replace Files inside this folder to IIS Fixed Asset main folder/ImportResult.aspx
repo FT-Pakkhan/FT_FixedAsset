@@ -22,6 +22,7 @@
         sb.Append("\"title\":").Append(J(s.Title))
           .Append(",\"caption\":").Append(J(s.Caption))
           .Append(",\"simulation\":").Append(s.Simulation ? "true" : "false")
+          .Append(",\"update\":").Append(s.Update ? "true" : "false")
           .Append(",\"success\":").Append(s.Success ? "true" : "false")
           .Append(",\"committed\":").Append(s.Committed ? "true" : "false")
           .Append(",\"file\":").Append(J(s.FileName))
@@ -145,7 +146,7 @@
   $('who').textContent = '(by ' + s.startBy + ', ' + s.started + ')';
   $('bar').className = 'bar' + (s.success ? '' : ' err');
   $('kv').innerHTML =
-      row(s.simulation ? 'Records Valid' : (s.committed ? 'Records Imported' : 'Records Valid'), n(s.records)) +
+      row(s.simulation ? 'Records Valid' : (s.committed ? (s.update ? 'Records Checked' : 'Records Imported') : 'Records Valid'), n(s.records)) +
       row('Errors', n(s.errors)) +
       row('Saved', s.committed ? 'Yes' : 'No' + (s.simulation ? ' (simulation)' : '')) +
       row('Time Taken', dur(s.seconds));

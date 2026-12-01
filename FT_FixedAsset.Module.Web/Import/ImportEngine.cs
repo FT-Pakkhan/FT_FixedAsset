@@ -6,6 +6,7 @@ using System.Globalization;
 using System.Linq;
 using DevExpress.Data.Filtering;
 using DevExpress.ExpressApp;
+using DevExpress.ExpressApp.ConditionalAppearance;
 using DevExpress.ExpressApp.DC;
 using DevExpress.ExpressApp.Xpo;
 using DevExpress.Persistent.Validation;
@@ -21,6 +22,8 @@ namespace FT_FixedAsset.Module.Web.Import
     /// (property setters, F/A code numbering, validation rules, transaction checks,
     /// SBO_SP_PostTransactionNotice 'A', sp_FTS11_RecordChangeLog) inside ONE database transaction.
     /// Any error -> the whole transaction is rolled back and identity seeds are reset (no DocEntry gaps).
+    /// Update mode (master data): each row finds its record by code and changes only the columns filled in;
+    /// fields locked on the screen for that record (same appearance rules) cannot be changed.
     /// </summary>
     public class ImportEngine
     {
@@ -53,6 +56,18 @@ namespace FT_FixedAsset.Module.Web.Import
         public bool Success { get; private set; }
         public bool Committed { get; private set; }
         public int RecordCount { get; private set; }
+
+        /// <summary>Update Existing: change existing records found by their code instead of adding new ones (master data only).</summary>
+        public bool UpdateMode { get; set; }
+
+        /// <summary>User shown as "Updated By" on updated records.</summary>
+        public string UserName { get; set; }
+
+        private IMemberInfo keyMember;   // update mode: the code that finds the record (F/A Code, Group Code, ...)
+        private Col keyCol;
+        private readonly HashSet<string> seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        public int UpdatedCount { get; private set; }
+        public int UnchangedCount { get; private set; }
 
         public ImportEngine(XafApplication app, GenController genCon, ImportDefinition def)
         {
@@ -143,6 +158,24 @@ namespace FT_FixedAsset.Module.Web.Import
                     return;
                 }
             }
+            if (UpdateMode)
+            {
+                if (def.IsTransaction)
+                {
+                    Error(0, "", "", "'Update Existing' is only for master data (Class, Group, Indicator, Location, Fixed Asset Master). Transactions are always added as new documents.");
+                    return;
+                }
+                keyMember = KeyMemberOf(headerInfo);
+                keyCol = keyMember == null ? null : headerCols.FirstOrDefault(c => c.Member.Name == keyMember.Name);
+                if (keyCol == null)
+                {
+                    Error(0, "", "", "Column " + (keyMember != null ? keyMember.Name + " (" + MemberCaption(keyMember) + ")" : "code") +
+                                     " is required for 'Update Existing': it finds the record to update.");
+                    Info(0, "", "Nothing was saved. Fix the errors above and import the file again.");
+                    return;
+                }
+                headerCols.Remove(keyCol);   // the code finds the record, it is never changed
+            }
             if (def.IsTransaction && !lineCols.Any(c => c.Member.Name == "U_FAKey"))
             { Error(0, "", "", "Column U_FAKey (F/A Code) is required for " + def.Caption + "."); return; }
 
@@ -172,8 +205,8 @@ namespace FT_FixedAsset.Module.Web.Import
                 {
                     foreach (Record rec in records)
                     {
-                        if (!ProcessRecord(rec, headerCols, lineCols, failed))
-                            failed = true;
+                        bool ok = UpdateMode ? ProcessUpdate(rec, headerCols, failed) : ProcessRecord(rec, headerCols, lineCols, failed);
+                        if (!ok) failed = true;
                     }
 
                     if (!failed && commit)
@@ -209,7 +242,11 @@ namespace FT_FixedAsset.Module.Web.Import
                     r.Message = string.IsNullOrEmpty(r.Message) ? "Not saved" : r.Message + " - not saved";
                 }
 
-            if (Success && !Committed)
+            if (UpdateMode && Success && !Committed)
+                Info(0, "", "Simulation passed - " + UpdatedCount + " record(s) would be updated, " + UnchangedCount + " unchanged. Nothing was saved (simulation).");
+            else if (UpdateMode && Committed)
+                Info(0, "", UpdatedCount + " record(s) updated, " + UnchangedCount + " unchanged.");
+            else if (Success && !Committed)
                 Info(0, "", "Simulation passed - " + RecordCount + " record(s) can be imported. Nothing was saved (simulation).");
             else if (Committed)
                 Info(0, "", RecordCount + " record(s) imported.");
@@ -394,6 +431,175 @@ namespace FT_FixedAsset.Module.Web.Import
             Results.Add(new ImportResultLine { Id = Results.Count + 1, Row = HdrRow(first), DocNo = rec.DocNo, Code = code, Status = alreadyFailed ? "Valid" : "OK", Message = alreadyFailed ? "Row is valid (not saved because of other errors)" : (def.IsTransaction ? rec.Rows.Count + " line(s)" : "") });
             return true;
         }
+
+        #region update existing (master data)
+        // the code field that identifies a record: its default property (F/A Code, Group Code, Indicator Code, Code)
+        private static IMemberInfo KeyMemberOf(ITypeInfo ti)
+        {
+            if (ti.DefaultMember != null && ti.DefaultMember.MemberType == typeof(string)) return ti.DefaultMember;
+            foreach (string n in new[] { "U_FACode", "U_FAGrpCod", "U_IndCode", "Code" })
+            {
+                IMemberInfo m = ti.FindMember(n);
+                if (m != null && m.MemberType == typeof(string)) return m;
+            }
+            return null;
+        }
+
+        /// <returns>false when the row has errors</returns>
+        private bool ProcessUpdate(Record rec, List<Col> cols, bool alreadyFailed)
+        {
+            ImportRow row = rec.Rows[0];
+            int rowNo = row.RowNumber;
+            string key = Text(row.Values[keyCol.Index]);
+            var errors = new List<KeyValuePair<int, string>>();
+            var changed = new List<string>();
+            XPBaseObject obj = null;
+            try
+            {
+                if (key == "")
+                    errors.Add(new KeyValuePair<int, string>(rowNo, keyCol.Code + " is empty - it is needed to find the record to update."));
+                else if (!seenKeys.Add(key))
+                    errors.Add(new KeyValuePair<int, string>(rowNo, "'" + key + "' appears more than once in the file (one row per record)."));
+                else
+                {
+                    obj = (XPBaseObject)os.FindObject(def.HeaderType, new BinaryOperator(keyMember.Name, key), true);
+                    if (obj == null)
+                        errors.Add(new KeyValuePair<int, string>(rowNo, CaptionOf(def.HeaderType) + " '" + key +
+                            "' not found. 'Update Existing' only changes existing records - use 'Add New' for new ones."));
+                }
+
+                if (obj != null)
+                {
+                    // fields locked on the screen for this record, judged as when it is opened there
+                    var locked = new Dictionary<Col, string>();
+                    foreach (Col c in cols)
+                    {
+                        string why = LockReason(obj, c.Member);
+                        if (why != null) locked[c] = why;
+                    }
+                    var before = cols.ToDictionary(c => c, c => c.Member.GetValue(obj));
+
+                    Apply(obj, cols.Where(c => !locked.ContainsKey(c)).ToList(), row, errors, rowNo, "");
+
+                    // a locked column is fine when it holds the value the record has anyway (e.g. a re-imported full row)
+                    foreach (KeyValuePair<Col, string> l in locked)
+                    {
+                        object raw = row.Values[l.Key.Index];
+                        if (raw == null || (raw is string && ((string)raw).Trim() == "")) continue;
+                        string err;
+                        object v = ConvertValue(raw, l.Key.Member, out err);
+                        if (err != null) { errors.Add(new KeyValuePair<int, string>(rowNo, l.Key.Code + ": " + err)); continue; }
+                        if (!Same(v, l.Key.Member.GetValue(obj)))
+                            errors.Add(new KeyValuePair<int, string>(rowNo, l.Key.Code + " (" + MemberCaption(l.Key.Member) + ") cannot be changed: " + l.Value + "."));
+                    }
+
+                    changed = cols.Where(c => !Same(before[c], c.Member.GetValue(obj))).Select(c => MemberCaption(c.Member)).ToList();
+                    if (errors.Count == 0 && changed.Count > 0)
+                    {
+                        if (headerInfo.FindMember("U_UpdateBy") != null) obj.SetMemberValue("U_UpdateBy", UserName);
+                        if (headerInfo.FindMember("UpdateDate") != null) obj.SetMemberValue("UpdateDate", DateTime.Now);
+                        Validate(obj, rowNo, errors, "");
+                        if (errors.Count == 0)
+                        {
+                            os.CommitChanges();
+                            string k = Convert.ToString(headerInfo.KeyMember.GetValue(obj));
+                            string objType = Convert.ToString(obj.GetMemberValue("Object"));
+                            foreach (string e in RunProc("EXEC SBO_SP_PostTransactionNotice " + Sql(objType) + ", 'U', 1, 'DocEntry', " + Sql(k)))
+                                errors.Add(new KeyValuePair<int, string>(rowNo, e));
+                            foreach (string e in RunProc("EXEC sp_FTS11_RecordChangeLog " + Sql(objType) + ", 1, 'DocEntry', " + Sql(k) + ", 1"))
+                                errors.Add(new KeyValuePair<int, string>(rowNo, e));
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                errors.Add(new KeyValuePair<int, string>(rowNo, Inner(ex).Message));
+            }
+
+            if (errors.Count > 0 || changed.Count == 0) DiscardExisting(obj);
+            if (errors.Count > 0)
+            {
+                foreach (var e in errors.GroupBy(x => x.Key + "|" + x.Value).Select(g => g.First()))
+                    Error(e.Key, "", key, e.Value);
+                return false;
+            }
+            if (changed.Count == 0) UnchangedCount++; else UpdatedCount++;
+            string msg = changed.Count == 0 ? "No changes (same values as now)" : "Updated: " + string.Join(", ", changed);
+            Results.Add(new ImportResultLine { Id = Results.Count + 1, Row = rowNo, DocNo = "", Code = key,
+                Status = alreadyFailed ? "Valid" : "OK", Message = alreadyFailed ? msg + " (not saved because of other errors)" : msg });
+            return true;
+        }
+
+        // undo the in-memory changes of a record that is not saved
+        private void DiscardExisting(XPBaseObject obj)
+        {
+            if (obj == null) return;
+            try { os.RemoveFromModifiedObjects(obj); } catch { }
+            try { uow.Reload(obj); } catch { }
+        }
+
+        /// <summary>Why the screen does not let this field be edited for this record (its appearance rules), or null when it may be changed.</summary>
+        private string LockReason(XPBaseObject obj, IMemberInfo m)
+        {
+            foreach (AppearanceAttribute a in m.FindAttributes<AppearanceAttribute>())
+            {
+                if (a.Enabled) continue;
+                if (!string.IsNullOrEmpty(a.AppearanceItemType) && a.AppearanceItemType != "ViewItem") continue;
+                string ctx = a.Context ?? "Any";
+                if (ctx != "Any" && ctx.IndexOf("DetailView", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                if (!string.IsNullOrEmpty(a.Criteria))
+                {
+                    bool fits;
+                    try { fits = os.IsObjectFitForCriteria(obj, CriteriaOperator.Parse(a.Criteria)) == true; }
+                    catch { fits = false; }
+                    if (!fits) continue;
+                }
+                return LockText(obj, a.Criteria);
+            }
+            return null;
+        }
+
+        private static string LockText(XPBaseObject obj, string criteria)
+        {
+            if (string.IsNullOrEmpty(criteria)) return "it is set by the system";
+            if (criteria.Contains("IsFieldEditable") && Convert.ToString(Value(obj, "IsFieldEditable")) == "N")
+                return "the record already has transactions (locked on the screen too)";
+            object syn = Value(obj, "U_FAGrpSyn");
+            if (criteria.Contains("U_FAGrpSyn") && syn is bool && (bool)syn)
+                return "it is taken from the F/A Group ('Sync with F/A Group' is ticked)";
+            return "it is not used with the record's current settings (locked on the screen too)";
+        }
+
+        private static object Value(XPBaseObject obj, string member)
+        {
+            try { return obj.ClassInfo.FindMember(member) != null ? obj.GetMemberValue(member) : null; } catch { return null; }
+        }
+
+        private bool Same(object a, object b)
+        {
+            if (a is string || b is string)
+                return string.Equals(((a as string) ?? "").Trim(), ((b as string) ?? "").Trim(), StringComparison.Ordinal);
+            if (a == null || b == null) return a == null && b == null;
+            if (a is XPBaseObject || b is XPBaseObject)
+                return ReferenceEquals(a, b) || (a.GetType() == b.GetType() && Equals(os.GetKeyValue(a), os.GetKeyValue(b)));
+            if (a is double || a is float || a is decimal || b is double || b is float || b is decimal)
+                return Math.Abs(Convert.ToDouble(a) - Convert.ToDouble(b)) < 0.0000001;
+            return Equals(a, b);
+        }
+
+        private string MemberCaption(IMemberInfo m)
+        {
+            try
+            {
+                var cls = app.Model.BOModel.GetClass(m.Owner.Type);
+                var mm = cls != null ? cls.FindMember(m.Name) : null;
+                if (mm != null && !string.IsNullOrEmpty(mm.Caption)) return mm.Caption;
+            }
+            catch { }
+            return m.Name;
+        }
+        #endregion
 
         private void Discard(XPBaseObject header)
         {

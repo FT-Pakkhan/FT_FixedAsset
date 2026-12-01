@@ -18,7 +18,17 @@ WHAT'S NEW IN V6
    - While depreciation is running, posting / cancelling documents dated in that month,
      importing assets / transactions and a second depreciation run are blocked with a message.
    - Corrected "Missing depreciation" check (the old check never fired).
-   - Reset Database also clears the depreciation run log (run history and its error list).
+   - "Last Run Result" button (Depreciation Widget): shows how the last run ended, also after the
+     user closed the portal during "Run in Background" (Completed / Stopped / Interrupted, counts,
+     error list). While a run is still going, opening the Depreciation Widget shows the progress.
+   - Each asset is saved completely or not at all: if the SQL connection is lost or the SQL process
+     is killed during a run, the asset being processed is rolled back (no half journal).
+   - Connection lost: the run reconnects by itself (3 tries, 5 seconds apart). If the database stays
+     unreachable, the run stops with "Database connection lost after X of Y assets".
+   - Continue: a stopped / interrupted run shows "Continue (n)". It runs the same period again for
+     the assets not processed yet and the ones with errors only. Assets already generated or skipped
+     are not touched again. A run that finished with errors shows "Re-run Errors (n)" (fix the errors first).
+   - Reset Database also clears the depreciation run log (run history, asset lists and error lists).
      Password Administration settings / history are kept, like the users and Company Setup.
 2. Posting Widget
    - Preview / Post now filter by Project From/To and Cost Centre D1-D5 From/To.
@@ -26,6 +36,14 @@ WHAT'S NEW IN V6
    - "Run Simulation" checks the file without saving anything.
    - After Import / Simulation a summary window shows (like Run Depreciation): Records Valid / Imported,
      Errors, Saved, Time Taken, and the details per row with search, sort, "Errors only" and CSV download.
+   - New "Import Mode" for master data (Class, Group, Indicator, Location, Fixed Asset Master):
+       Add New          - every row is a new record (as before).
+       Update Existing  - each row finds the record by its code (F/A Code, Group Code, ...) and changes only
+                          the columns that are filled in; empty cells keep the current value.
+     Same rules as editing on the screen: fields locked there (e.g. cost / dates of an asset with posted
+     transactions, fields taken from the F/A Group when "Sync with F/A Group" is ticked) cannot be changed,
+     and the change history / "Updated By" are recorded. Codes not found, or listed twice, are errors.
+     Run Simulation works the same way; any error = nothing is saved.
 4. Password Administration (password rules, expiry, lock after failed logons).
    - A locked user unlocks by itself after "Users Account Lock Duration" minutes.
    - To unlock now: Profile > Staff > open the user > Edit > untick "Locked" > Save.
@@ -91,6 +109,11 @@ Step 4 - Program files
       into the site's main folder (the folder with Default.aspx, Login.aspx, Web.config) and replace.
    d. Do NOT replace Web.config. V6 needs no Web.config change.
    e. Start the site / Application Pool again.
+   f. Recommended: IIS Manager > Application Pools > the Fixed Asset pool > Advanced Settings >
+      Process Model > Idle Time-out (minutes) = 0 (default 20).
+      IIS stops an idle site after 20 minutes without users. A depreciation run in the background does
+      not count as a user, so a long run could be cut off after everybody closed the portal.
+      (If that happens anyway: Last Run Result > Continue.)
 
 Step 5 - Test (log in to a company)
    [ ] Log in works.
@@ -99,6 +122,7 @@ Step 5 - Test (log in to a company)
        (Do not click Post unless the client wants to post.)
    [ ] Depreciation Widget > Run Depreciation on the next month (or a test company):
        the progress window shows, then the summary.
+   [ ] Depreciation Widget > Last Run Result: the summary of that run shows again.
    [ ] Data Import screen opens and template download works.
 
 
@@ -129,7 +153,7 @@ IF SOMETHING GOES WRONG
 
 FILES IN THIS PATCH
 -------------------
-Run this Script at your FA DB to patch.sql                   - database patch (parts 0-6 in one file)
+Run this Script at your FA DB to patch.sql                   - database patch (parts 0-8 in one file)
 Optional - Check missing depreciation before patch (read-only).sql
 Copy and Replace Files ... bin folder\                       - program DLLs (FT_FixedAsset.*, FileSystemData,
                                                                DevExpress Spreadsheet / Docs for Data Import)

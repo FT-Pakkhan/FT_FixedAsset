@@ -52,10 +52,11 @@
           <LayoutGroup Id="SimpleEditors">
             <LayoutGroup Id="ImportFields" ShowCaption="False" Index="0" Direction="Vertical" IsNewNode="True">
               <LayoutItem Id="ImportInto" ViewItem="ImportInto" Index="0" IsNewNode="True" />
-              <LayoutItem Id="File" ViewItem="File" Index="1" IsNewNode="True" />
-              <LayoutItem Id="LinesFile" ViewItem="LinesFile" Index="2" IsNewNode="True" />
-              <LayoutItem Id="FileNote" ViewItem="FileNote" Index="3" IsNewNode="True" />
-              <LayoutItem Id="RunSimulation" ViewItem="RunSimulation" Index="4" IsNewNode="True" />
+              <LayoutItem Id="Mode" ViewItem="Mode" Index="1" IsNewNode="True" />
+              <LayoutItem Id="File" ViewItem="File" Index="2" IsNewNode="True" />
+              <LayoutItem Id="LinesFile" ViewItem="LinesFile" Index="3" IsNewNode="True" />
+              <LayoutItem Id="FileNote" ViewItem="FileNote" Index="4" IsNewNode="True" />
+              <LayoutItem Id="RunSimulation" ViewItem="RunSimulation" Index="5" IsNewNode="True" />
             </LayoutGroup>
             <LayoutGroup Id="DataImport" Removed="True" />
           </LayoutGroup>

@@ -190,13 +190,22 @@ namespace FT_FixedAsset.Module.Web.Controllers
             if (p.File == null || p.File.Size == 0)
                 throw new UserFriendlyException("Please choose a file to import.");
 
-            bool canCreate = SecuritySystem.IsGranted(ObjectSpace, def.HeaderType, SecurityOperations.Create, null, null)
-                && (def.LineType == null || SecuritySystem.IsGranted(ObjectSpace, def.LineType, SecurityOperations.Create, null, null));
-            if (!canCreate)
-                throw new UserFriendlyException("You do not have permission to create " + def.Caption + " records.");
+            bool update = p.Mode == ImportMode.UpdateExisting && !def.IsTransaction;
+            if (update)
+            {
+                if (!SecuritySystem.IsGranted(ObjectSpace, def.HeaderType, SecurityOperations.Write, null, null))
+                    throw new UserFriendlyException("You do not have permission to change " + def.Caption + " records.");
+            }
+            else
+            {
+                bool canCreate = SecuritySystem.IsGranted(ObjectSpace, def.HeaderType, SecurityOperations.Create, null, null)
+                    && (def.LineType == null || SecuritySystem.IsGranted(ObjectSpace, def.LineType, SecurityOperations.Create, null, null));
+                if (!canCreate)
+                    throw new UserFriendlyException("You do not have permission to create " + def.Caption + " records.");
+            }
 
             GenController genCon = Frame.GetController<GenController>();
-            var engine = new ImportEngine(Application, genCon, def);
+            var engine = new ImportEngine(Application, genCon, def) { UpdateMode = update, UserName = SecuritySystem.CurrentUserName };
 
             DateTime started = DateTime.Now;
             var watch = System.Diagnostics.Stopwatch.StartNew();
@@ -211,7 +220,7 @@ namespace FT_FixedAsset.Module.Web.Controllers
             watch.Stop();
 
             // summary window, same style as the Run Depreciation summary (ImportResult.aspx)
-            ImportSummary summary = ImportSummary.From(engine, def, p.RunSimulation, p.File.FileName,
+            ImportSummary summary = ImportSummary.From(engine, def, update, p.RunSimulation, p.File.FileName,
                 twoFiles ? p.LinesFile.FileName : null, SecuritySystem.CurrentUserName, started, watch.Elapsed.TotalSeconds);
             if (System.Web.HttpContext.Current != null && System.Web.HttpContext.Current.Session != null
                 && DevExpress.ExpressApp.Web.WebWindow.CurrentRequestWindow != null)
