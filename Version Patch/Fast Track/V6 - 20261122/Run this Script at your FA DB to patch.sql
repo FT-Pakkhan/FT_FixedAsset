@@ -15,15 +15,14 @@
         asset list per run (Last Run Result, Continue)
      4. Run Depreciation asset list with all filters      (FTS_fn_FADeprList, 31 parameters)
      5. Posting Widget Project / Cost Centre D1-D5 filter (sp_FTS11_PrepareJEPreview)
-     6. Corrected "Missing depreciation" check            (sp_FTS11_GenerateDeprn)
+     6. sp_FTS11_GenerateDeprn V6 ("Missing depreciation" check included but turned OFF)
      7. Reset Database also clears the run log            (sp_FTS11_ResetDatabase, lines added)
      8. Company Setup: Project caption                    (FTS11OADM.U_PrjCapt)
 
    BEFORE running:
      - Back up the database.
-     - Run "Optional - Check missing depreciation before patch (read-only).sql" and fill
-       any real gaps first (see Readme.txt). After part 6, an asset with a gap stops with
-       "Missing depreciation on ..." until the gap is filled.
+     - The "Missing depreciation" check is turned OFF: Run Depreciation does not stop an asset
+       that has an earlier month without depreciation (same as before V6).
      - Parts 5 and 6 replace the whole procedure with the standard Fast Track version.
        If this client has a customised sp_FTS11_PrepareJEPreview or sp_FTS11_GenerateDeprn,
        compare first and merge by hand.
@@ -1874,7 +1873,8 @@ AS BEGIN
 	--             exactly the periods without depreciation). Now reports the first earlier period with no depreciation
 	--             in which the asset was still depreciable (same skip rules as below: zero quantity, depreciation count
 	--             reached useful life, NBV at minimum NBV).
-	IF EXISTS (SELECT 1 FROM FTS11OFAM WHERE DocEntry = @FAKey AND U_EffDate < @PrdBegin)
+	-- 2026-12-04  Check turned OFF on request ("1 = 0 AND"); remove "1 = 0 AND " to turn it on again.
+	IF 1 = 0 AND EXISTS (SELECT 1 FROM FTS11OFAM WHERE DocEntry = @FAKey AND U_EffDate < @PrdBegin)  -- missing depreciation check turned OFF
 	BEGIN
 		DECLARE @MissingDate DATETIME
 		SET @MissingDate = NULL

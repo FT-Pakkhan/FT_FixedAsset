@@ -407,6 +407,12 @@ namespace FT_FixedAsset.Module.Web.Import
                 {
                     os.CommitChanges();
                     int key = Convert.ToInt32(headerInfo.KeyMember.GetValue(header));
+                    // transactions: Document No. = DocEntry (as when saved on the screen)
+                    if (def.IsTransaction && headerInfo.FindMember("DocNum") != null)
+                    {
+                        header.SetMemberValue("DocNum", key);
+                        os.CommitChanges();
+                    }
                     string obj = Convert.ToString(header.GetMemberValue("Object"));
                     foreach (string e in RunProc("EXEC SBO_SP_PostTransactionNotice " + Sql(obj) + ", 'A', 1, 'DocEntry', " + Sql(key.ToString())))
                         errors.Add(new KeyValuePair<int, string>(HdrRow(first), HdrTag + e));
