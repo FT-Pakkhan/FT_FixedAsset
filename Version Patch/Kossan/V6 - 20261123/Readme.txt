@@ -20,8 +20,8 @@ WHAT'S NEW FOR KOSSAN
    - Filters for Plant, Project Code, Department, Cost Centre D3-D5 and Area Code / Indicators.
    - While depreciation runs, posting / cancelling documents in that month, importing assets /
      transactions and a second run are blocked with a message.
-   - "Missing depreciation" check now works: an asset with a month without depreciation stops
-     with "Missing depreciation on ..." until that month is run (see Step 2).
+   - "Missing depreciation" check: corrected but turned OFF - Run Depreciation does not stop an asset
+     because an earlier month has no depreciation (same as before V6).
    - "Last Run Result" button: shows how the last run ended, also after the user closed the portal
      during "Run in Background". While a run is going, opening the Depreciation Widget shows the progress.
    - Each asset is saved completely or not at all: if the SQL connection is lost or the SQL process is
@@ -57,6 +57,11 @@ WHAT'S NEW FOR KOSSAN
 9. Earlier standard enhancements (V1-V5) that Kossan did not have yet, e.g. Company Setup captions
    for Cost Centres / Indicators, quantity decimals, disposal options, Status on the asset screen.
    The "Advanced" button on the asset screen is replaced by the standard layout.
+10. Transaction documents (Write Off ... Revalue Residual Value): Document No. is now always saved.
+   Before, it could be stored as 0 (the screen still showed the number) and "Save and Close" could show
+   "Cannot access a disposed object". Imported transactions also get their Document No. now.
+   Documents already saved with 0: run "Optional - Repair Document No 0.sql" (lists first, then
+   repairs), or open the document > Edit > Save and Close.
 
 
 HOW TO INSTALL
@@ -67,12 +72,13 @@ Step 1 - Backup
    a. Back up every Kossan company FA database (FA_xxx). FA_COMMON is not changed.
    b. Copy the whole IIS Fixed Asset folder to a backup folder (program, Web.config, reports).
 
-Step 2 - Check for missing depreciation (read-only, every company FA database)
+Step 2 - Optional: check for missing depreciation (read-only, every company FA database)
+   The check is OFF in Run Depreciation, so this step is only to find gaps if you want to fill them.
    a. Open "Optional - Check missing depreciation before patch (read-only).sql" in SSMS.
    b. Set @Before to the first day of the next month to be depreciated (e.g. '2026-12-01').
    c. Execute on the company database. It changes nothing.
    d. Assets listed have a month without depreciation. Run depreciation for those month(s)
-      first, or they will stop with "Missing depreciation on ..." after the patch.
+      if the client wants them filled.
 
 Step 3 - Database patch (every Kossan company FA database)
    a. Open "Run this Script at your FA DB to patch.sql" in SSMS.
@@ -85,6 +91,8 @@ Step 3 - Database patch (every Kossan company FA database)
          audit columns. If Kossan's server copy has extra changes, merge them back from Step 1.
        "sp_FTS11_RegenerateView updated" - G/L account lists now show all postable accounts.
          Open Company Setup and Save once to refresh the account lists.
+   - Kossan database already patched with V6 before 04/12/2026: run "Optional - Turn off missing
+     depreciation check.sql" (or run the whole script again) and "Optional - Repair Document No 0.sql".
    - Part 9 sets the Company Setup captions Plant / Project Code / Department / Area Code (only where
      the caption is blank or still the standard name). Other captions can be changed in Company Setup.
 
@@ -155,5 +163,7 @@ FILES IN THIS PATCH
 -------------------
 Run this Script at your FA DB to patch.sql                   - database patch (parts 0-9 in one file)
 Optional - Check missing depreciation before patch (read-only).sql
+Optional - Turn off missing depreciation check.sql            - for databases patched with V6 before 04/12/2026
+Optional - Repair Document No 0.sql                          - sets Document No. = DocEntry where it is 0 (lists first)
 Copy and Replace Files ... bin folder\                       - program DLLs (Kossan V6 build)
 Copy and Replace Files ... main folder\                      - pages, crystalreportviewers13, F/A Label report

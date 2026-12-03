@@ -940,138 +940,32 @@ namespace FT_FixedAsset.Module.Web.Controllers
                 }
             }
 
+            // Document No. = DocEntry, set while the screen is still open. (It used to be set after
+            // base.SaveAndClose: the closed view's objects are disposed then -> "Cannot access a disposed
+            // object" and documents left with Document No. 0.)
+            AssignDocNum(args);
+
             base.SaveAndClose(args);
-
-            //Write Off
-            if (View.ObjectTypeInfo.Type == typeof(FTS11T0201))
-            {
-                foreach (FTS11T0201 selectedObject in args.SelectedObjects)
-                {
-                    FTS11T0201 T0201 = (FTS11T0201)selectedObject;
-
-                    T0201.DocNum = T0201.DocEntry;
-
-                    ObjectSpace.CommitChanges();
-                }
-            }
-
-            //Disposed
-            if (View.ObjectTypeInfo.Type == typeof(FTS11T0202))
-            {
-                foreach (FTS11T0202 selectedObject in args.SelectedObjects)
-                {
-                    FTS11T0202 T0202 = (FTS11T0202)selectedObject;
-
-                    T0202.DocNum = T0202.DocEntry;
-
-                    ObjectSpace.CommitChanges();
-                }
-            }
-
-            //Correction Out
-            if (View.ObjectTypeInfo.Type == typeof(FTS11T0203))
-            {
-                foreach (FTS11T0203 selectedObject in args.SelectedObjects)
-                {
-                    FTS11T0203 T0203 = (FTS11T0203)selectedObject;
-
-                    T0203.DocNum = T0203.DocEntry;
-
-                    ObjectSpace.CommitChanges();
-                }
-            }
-
-            //Transferred Out
-            if (View.ObjectTypeInfo.Type == typeof(FTS11T0204))
-            {
-                foreach (FTS11T0204 selectedObject in args.SelectedObjects)
-                {
-                    FTS11T0204 T0204 = (FTS11T0204)selectedObject;
-
-                    T0204.DocNum = T0204.DocEntry;
-
-                    ObjectSpace.CommitChanges();
-                }
-            }
-
-            //Reclassed Out
-            if (View.ObjectTypeInfo.Type == typeof(FTS11T0205))
-            {
-                foreach (FTS11T0205 selectedObject in args.SelectedObjects)
-                {
-                    FTS11T0205 T0205 = (FTS11T0205)selectedObject;
-
-                    T0205.DocNum = T0205.DocEntry;
-
-                    ObjectSpace.CommitChanges();
-                }
-            }
-
-            //Review Useful Life
-            if (View.ObjectTypeInfo.Type == typeof(FTS11T0301))
-            {
-                foreach (FTS11T0301 selectedObject in args.SelectedObjects)
-                {
-                    FTS11T0301 T0301 = (FTS11T0301)selectedObject;
-
-                    T0301.DocNum = T0301.DocEntry;
-
-                    ObjectSpace.CommitChanges();
-                }
-            }
-
-            //Revalue Cost
-            if (View.ObjectTypeInfo.Type == typeof(FTS11T0302))
-            {
-                foreach (FTS11T0302 selectedObject in args.SelectedObjects)
-                {
-                    FTS11T0302 T0302 = (FTS11T0302)selectedObject;
-
-                    T0302.DocNum = T0302.DocEntry;
-
-                    ObjectSpace.CommitChanges();
-                }
-            }
-
-            //Adjust Accumulated Depr
-            if (View.ObjectTypeInfo.Type == typeof(FTS11T0303))
-            {
-                foreach (FTS11T0303 selectedObject in args.SelectedObjects)
-                {
-                    FTS11T0303 T0303 = (FTS11T0303)selectedObject;
-
-                    T0303.DocNum = T0303.DocEntry;
-
-                    ObjectSpace.CommitChanges();
-                }
-            }
-
-            //Move
-            if (View.ObjectTypeInfo.Type == typeof(FTS11T0304))
-            {
-                foreach (FTS11T0304 selectedObject in args.SelectedObjects)
-                {
-                    FTS11T0304 T0304 = (FTS11T0304)selectedObject;
-
-                    T0304.DocNum = T0304.DocEntry;
-
-                    ObjectSpace.CommitChanges();
-                }
-            }
-
-            //Revalue Residual Value
-            if (View.ObjectTypeInfo.Type == typeof(FTS11T0305))
-            {
-                foreach (FTS11T0305 selectedObject in args.SelectedObjects)
-                {
-                    FTS11T0305 T0305 = (FTS11T0305)selectedObject;
-
-                    T0305.DocNum = T0305.DocEntry;
-
-                    ObjectSpace.CommitChanges();
-                }
-            }
         }
 
+        /// <summary>
+        /// Transaction documents (FTS11T02xx / FTS11T03xx): Document No. = DocEntry once saved.
+        /// The DocNum getter returns DocEntry, so reading it always looks right - the stored value is the
+        /// field behind the setter (0 after the first insert). Always set it: the setter only marks the
+        /// document changed when the stored value differs (new document, or an old one saved with 0).
+        /// </summary>
+        private void AssignDocNum(SimpleActionExecuteEventArgs args)
+        {
+            foreach (object o in args.SelectedObjects)
+            {
+                if (o == null || !System.Text.RegularExpressions.Regex.IsMatch(o.GetType().Name, "^FTS11T0[23]0[0-9]$")) continue;
+                var num = o.GetType().GetProperty("DocNum");
+                var key = o.GetType().GetProperty("DocEntry");
+                if (num == null || key == null) continue;
+                int docEntry = Convert.ToInt32(key.GetValue(o, null));
+                if (docEntry > 0) num.SetValue(o, docEntry, null);
+            }
+            if (ObjectSpace.IsModified) ObjectSpace.CommitChanges();
+        }
     }
 }

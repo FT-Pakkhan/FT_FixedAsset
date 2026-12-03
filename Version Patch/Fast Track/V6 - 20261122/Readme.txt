@@ -17,7 +17,8 @@ WHAT'S NEW IN V6
    - Run Depreciation filters now also work for Project, Cost Centre D1-D5 and Indicator 1-6.
    - While depreciation is running, posting / cancelling documents dated in that month,
      importing assets / transactions and a second depreciation run are blocked with a message.
-   - Corrected "Missing depreciation" check (the old check never fired).
+   - "Missing depreciation" check: corrected, but turned OFF - Run Depreciation does not stop an asset
+     because an earlier month has no depreciation (same as before V6).
    - "Last Run Result" button (Depreciation Widget): shows how the last run ended, also after the
      user closed the portal during "Run in Background" (Completed / Stopped / Interrupted, counts,
      error list). While a run is still going, opening the Depreciation Widget shows the progress.
@@ -58,6 +59,11 @@ WHAT'S NEW IN V6
 7. General Settings: new "Project" caption (above Cost Centre D1). Like the Cost Centre and
    Indicator captions, it renames Project on the asset screen, lists, widgets and report filters
    (e.g. "Plant" gives "Plant", "Plant From", "Plant To"). Default: Project.
+8. Transaction documents (Write Off ... Revalue Residual Value): Document No. is now always saved.
+   Before, it could be stored as 0 (the screen still showed the number), and "Save and Close" could show
+   "Cannot access a disposed object". Imported transactions also get their Document No. now.
+   Documents already saved with 0: run "Optional - Repair Document No 0.sql" (lists first, then repairs),
+   or open the document > Edit > Save and Close.
 
 
 HOW TO INSTALL
@@ -68,14 +74,14 @@ Step 1 - Backup
    a. Back up every company FA database (FA_xxx). FA_COMMON is not changed.
    b. Copy the whole IIS Fixed Asset folder (e.g. C:\inetpub\wwwroot\FixedAsset) to a backup folder.
 
-Step 2 - Check for missing depreciation (read-only, every company FA database)
+Step 2 - Optional: check for missing depreciation (read-only, every company FA database)
+   The check is OFF in Run Depreciation, so this step is only to find gaps if you want to fill them.
    a. Open "Optional - Check missing depreciation before patch (read-only).sql" in SSMS.
    b. Change @Before to the first day of the next month to be depreciated
       (e.g. '2026-12-01' before running December 2026).
    c. Execute on the company database. It changes nothing.
    d. If it lists assets: those assets have a month without depreciation. Discuss with the
-      client and run depreciation for the missing month(s) first. After the patch, these
-      assets stop with "Missing depreciation on ..." until the gap is filled.
+      client whether to run depreciation for the missing month(s).
 
 Step 3 - Database patch (every company FA database)
    a. Open "Run this Script at your FA DB to patch.sql" in SSMS.
@@ -87,6 +93,8 @@ Step 3 - Database patch (every company FA database)
    - Safe to run again.
    - If you see "This is not a Fixed Asset company database", you picked the wrong
      database. Nothing was changed. Ignore any other errors listed after it.
+   - Database already patched with V6 before 04/12/2026 (check ON): run
+     "Optional - Turn off missing depreciation check.sql" on it (or run the whole patch again).
    - Parts 5 and 6 replace sp_FTS11_PrepareJEPreview and sp_FTS11_GenerateDeprn with the
      standard Fast Track version. If this client has a customised version of either
      procedure, compare first (SSMS > right-click > Modify) and merge by hand.
@@ -155,6 +163,8 @@ FILES IN THIS PATCH
 -------------------
 Run this Script at your FA DB to patch.sql                   - database patch (parts 0-8 in one file)
 Optional - Check missing depreciation before patch (read-only).sql
+Optional - Turn off missing depreciation check.sql            - for databases patched with V6 before 04/12/2026
+Optional - Repair Document No 0.sql                          - sets Document No. = DocEntry where it is 0 (lists first)
 Copy and Replace Files ... bin folder\                       - program DLLs (FT_FixedAsset.*, FileSystemData,
                                                                DevExpress Spreadsheet / Docs for Data Import)
 Copy and Replace Files ... main folder\                      - Reports.aspx, DeprnProgress.aspx, ImportDownload.ashx, ImportResult.aspx
