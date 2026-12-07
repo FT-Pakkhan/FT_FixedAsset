@@ -64,6 +64,12 @@ WHAT'S NEW IN V6
    "Cannot access a disposed object". Imported transactions also get their Document No. now.
    Documents already saved with 0: run "Optional - Repair Document No 0.sql" (lists first, then repairs),
    or open the document > Edit > Save and Close.
+9. Location quantity (FTS11FAM1): cancelling a Write Off / Disposal / Correction Out / Transferred Out /
+   Reclassed Out / Move with SEVERAL assets now puts the quantity back for every asset (before, only one).
+   An asset missing its quantity got no journal line from later documents (e.g. Adjust Acc. Depr,
+   Revalue), so they did not show in its Trans. Log. Repair existing cases with
+   "Optional - Repair location quantity (FTS11FAM1).sql" (lists first), then cancel and re-enter those
+   documents.
 
 
 HOW TO INSTALL
@@ -93,7 +99,8 @@ Step 3 - Database patch (every company FA database)
    - Safe to run again.
    - If you see "This is not a Fixed Asset company database", you picked the wrong
      database. Nothing was changed. Ignore any other errors listed after it.
-   - Database already patched with V6 before 04/12/2026 (check ON): run
+   - Database already patched with V6 before 04/12/2026: run the whole script again (adds part 6b),
+     then "Optional - Repair location quantity (FTS11FAM1).sql". Or, for the missing depreciation check only, run
      "Optional - Turn off missing depreciation check.sql" on it (or run the whole patch again).
    - Parts 5 and 6 replace sp_FTS11_PrepareJEPreview and sp_FTS11_GenerateDeprn with the
      standard Fast Track version. If this client has a customised version of either
@@ -165,6 +172,7 @@ Run this Script at your FA DB to patch.sql                   - database patch (p
 Optional - Check missing depreciation before patch (read-only).sql
 Optional - Turn off missing depreciation check.sql            - for databases patched with V6 before 04/12/2026
 Optional - Repair Document No 0.sql                          - sets Document No. = DocEntry where it is 0 (lists first)
+Optional - Repair location quantity (FTS11FAM1).sql          - rebuilds wrong location quantities from the journal (lists first)
 Copy and Replace Files ... bin folder\                       - program DLLs (FT_FixedAsset.*, FileSystemData,
                                                                DevExpress Spreadsheet / Docs for Data Import)
 Copy and Replace Files ... main folder\                      - Reports.aspx, DeprnProgress.aspx, ImportDownload.ashx, ImportResult.aspx
