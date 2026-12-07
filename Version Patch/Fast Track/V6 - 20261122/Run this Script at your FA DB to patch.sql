@@ -16,6 +16,7 @@
      4. Run Depreciation asset list with all filters      (FTS_fn_FADeprList, 31 parameters)
      5. Posting Widget Project / Cost Centre D1-D5 filter (sp_FTS11_PrepareJEPreview)
      6. sp_FTS11_GenerateDeprn V6 ("Missing depreciation" check included but turned OFF)
+     6b. Location quantity for every asset of a document  (sp_FTS11_GenerateFAM1)
      7. Reset Database also clears the run log            (sp_FTS11_ResetDatabase, lines added)
      8. Company Setup: Project caption                    (FTS11OADM.U_PrjCapt)
 
@@ -2246,6 +2247,76 @@ GO
 
 
 /* #####################################################################################
+   6b. sp_FTS11_GenerateFAM1 - location quantity (FTS11FAM1) for EVERY asset of a document
+   ##################################################################################### */
+/* Before: for Write Off / Disposal / Correction Out / Transferred Out / Reclassed Out / Move it rebuilt
+   FTS11FAM1 for only ONE asset of the document (it ignored the asset it was given). Cancelling a
+   document with several assets left the other assets without their quantity, and later documents that
+   need FTS11FAM1 (e.g. Adjust Acc. Depr, Revalue) then created no journal line for those assets.
+   Now every asset of the document (and the asset passed in) is rebuilt from the journal, exactly as before.
+   Fixed Asset Master part unchanged. Existing wrong rows: "Optional - Repair location quantity (FTS11FAM1).sql". */
+EXEC (N'ALTER PROC [dbo].[sp_FTS11_GenerateFAM1]
+@object_type nvarchar(20),             -- SBO Object Type
+@transaction_type nchar(1),            -- [A]dd, [U]pdate, [D]elete, [C]ancel, C[L]ose
+@num_of_cols_in_key int,
+@list_of_key_cols_tab_del nvarchar(255),
+@list_of_cols_val_tab_del nvarchar(255),
+@FAKey int
+AS
+begin
+	/*
+		Not support partial move at this moment
+
+		2013-12-08	Change FTS11FAM1 script for FTS11OFAM
+		2014-01-07	Handle case where quantity < 0
+		2026-12-04	Transactions: rebuild FTS11FAM1 for every asset of the document (was only one)
+	*/
+	IF @object_type = ''FTS11OFAM''
+	BEGIN
+		IF @transaction_type = ''D''
+			DELETE FTS11FAM1 WHERE FAKey = @list_of_cols_val_tab_del
+
+		IF @transaction_type IN (''A'',''U'')
+		BEGIN
+			DELETE FTS11FAM1 WHERE FAKey = @list_of_cols_val_tab_del
+
+			INSERT INTO FTS11FAM1
+			SELECT FaKey, Location, SUM(Quantity) FROM FTS11JDT1
+			WHERE FaKey = @list_of_cols_val_tab_del AND TransStatus <> ''C'' AND AcctCat = ''COST''
+			GROUP BY FaKey, Location HAVING SUM(Quantity) > 0
+		END
+	END -- FTS11OFAM (Fixed Asset Master)
+
+	IF @object_type IN (''FTS11T0201'', ''FTS11T0202'', ''FTS11T0203'', ''FTS11T0204'', ''FTS11T0205'', ''FTS11T0304'')
+	BEGIN
+		IF @transaction_type IN (''A'',''U'',''C'')
+		BEGIN
+			DECLARE @Keys TABLE (FAKey INT PRIMARY KEY)
+
+			INSERT INTO @Keys
+			SELECT DISTINCT FAKey FROM FTS11JDT1
+			WHERE BaseType = @object_type AND BaseEntry = @list_of_cols_val_tab_del AND ISNULL(FAKey, 0) > 0
+
+			IF ISNULL(@FAKey, 0) > 0 AND NOT EXISTS (SELECT 1 FROM @Keys WHERE FAKey = @FAKey)
+				INSERT INTO @Keys VALUES (@FAKey)
+
+			IF EXISTS (SELECT 1 FROM @Keys)
+			BEGIN
+				DELETE M FROM FTS11FAM1 M INNER JOIN @Keys K ON K.FAKey = M.FAKey
+
+				INSERT INTO FTS11FAM1
+				SELECT J.FaKey, J.Location, SUM(J.Quantity) FROM FTS11JDT1 J
+				INNER JOIN @Keys K ON K.FAKey = J.FAKey
+				WHERE J.TransStatus <> ''C'' AND J.AcctCat = ''COST''
+				GROUP BY J.FaKey, J.Location HAVING SUM(J.Quantity) > 0
+			END
+		END
+	END
+END');
+PRINT DB_NAME() + ': sp_FTS11_GenerateFAM1 now rebuilds the location quantity of every asset of a document.';
+GO
+
+/* #####################################################################################
    7. sp_FTS11_ResetDatabase - also clear the depreciation run log (FTS11ODRL, FTS11DRL1)
    ##################################################################################### */
 /* Adds 2 lines before the procedure's last END. The rest of the procedure (including any
@@ -2314,6 +2385,7 @@ SELECT DB_NAME() AS [Database],
     CASE WHEN (SELECT COUNT(*) FROM sys.parameters WHERE object_id = OBJECT_ID('dbo.FTS_fn_FADeprList')) = 31 THEN 'OK' ELSE 'MISSING' END AS [4 FADeprList],
     CASE WHEN (SELECT COUNT(*) FROM sys.parameters WHERE object_id = OBJECT_ID('dbo.sp_FTS11_PrepareJEPreview')) = 29 THEN 'OK' ELSE 'MISSING' END AS [5 JE Preview],
     CASE WHEN OBJECT_DEFINITION(OBJECT_ID('dbo.sp_FTS11_GenerateDeprn')) LIKE '%2026-11-22%' THEN 'OK' ELSE 'MISSING' END AS [6 Missing Check],
+    CASE WHEN OBJECT_DEFINITION(OBJECT_ID('dbo.sp_FTS11_GenerateFAM1')) LIKE '%every asset of the document%' THEN 'OK' ELSE 'MISSING' END AS [6b Location Qty],
     CASE WHEN OBJECT_DEFINITION(OBJECT_ID('dbo.sp_FTS11_ResetDatabase')) LIKE '%FTS11DRL2%' THEN 'OK' ELSE 'MISSING' END AS [7 Reset DB],
     CASE WHEN COL_LENGTH('dbo.FTS11OADM','U_PrjCapt') IS NOT NULL THEN 'OK' ELSE 'MISSING' END AS [8 Project Caption];
 PRINT 'Version Patch V6 finished on ' + DB_NAME();
