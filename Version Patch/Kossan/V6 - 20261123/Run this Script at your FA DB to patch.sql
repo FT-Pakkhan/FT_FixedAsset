@@ -18,6 +18,7 @@
      5. Posting Widget Project / Cost Centre D1-D5 filter (sp_FTS11_PrepareJEPreview)
      6. sp_FTS11_GenerateDeprn V6 ("Missing depreciation" check included but turned OFF)
      6b. Location quantity for every asset of a document  (sp_FTS11_GenerateFAM1)
+     6c. Asset's current quantity (SQuantity) with decimals, e.g. 0.5
      7. Reset Database also clears the run log            (sp_FTS11_ResetDatabase, lines added)
      8. Company Setup: Project caption                    (FTS11OADM.U_PrjCapt)
      9. Kossan captions in Company Setup                  (Plant, Project Code, Department, Area Code)
@@ -2319,6 +2320,34 @@ PRINT DB_NAME() + ': sp_FTS11_GenerateFAM1 now rebuilds the location quantity of
 GO
 
 /* #####################################################################################
+   6c. SQuantity (asset's current quantity) with decimals
+   ##################################################################################### */
+/* SQuantity on FTS11OFAM / FTS11AFAM was INT, so a remaining quantity of 0.5 was stored as 0 (1.5 as 1).
+   An asset with 0.5 left was then skipped by Run Depreciation and could not be picked on Write Off,
+   Disposal, Correction Out, Transferred Out or Reclassed Out lines. Now NUMERIC(19,6) like every other
+   quantity column, and recalculated from the journal for all assets. Safe to run again. */
+IF EXISTS (SELECT 1 FROM sys.columns c JOIN sys.types t ON t.user_type_id = c.user_type_id
+           WHERE c.object_id = OBJECT_ID('dbo.FTS11OFAM') AND c.name = 'SQuantity' AND t.name <> 'numeric')
+BEGIN
+    ALTER TABLE dbo.FTS11OFAM ALTER COLUMN SQuantity NUMERIC(19,6) NULL;
+    PRINT DB_NAME() + ': FTS11OFAM.SQuantity changed to NUMERIC(19,6).';
+END
+IF EXISTS (SELECT 1 FROM sys.columns c JOIN sys.types t ON t.user_type_id = c.user_type_id
+           WHERE c.object_id = OBJECT_ID('dbo.FTS11AFAM') AND c.name = 'SQuantity' AND t.name <> 'numeric')
+BEGIN
+    ALTER TABLE dbo.FTS11AFAM ALTER COLUMN SQuantity NUMERIC(19,6) NULL;
+    PRINT DB_NAME() + ': FTS11AFAM.SQuantity changed to NUMERIC(19,6).';
+END
+GO
+UPDATE T0 SET T0.SQuantity = ISNULL(T1.CFQty, 0)
+FROM dbo.FTS11OFAM T0
+INNER JOIN (SELECT FAKey, SUM(Quantity) AS CFQty FROM dbo.FTS11JDT1
+            WHERE AcctCat IN ('ACCU', 'COST') AND TransStatus <> 'C' GROUP BY FAKey) T1 ON T1.FAKey = T0.DocEntry
+WHERE ISNULL(T0.SQuantity, 0) <> ISNULL(T1.CFQty, 0);
+PRINT DB_NAME() + ': SQuantity recalculated (' + CAST(@@ROWCOUNT AS NVARCHAR(10)) + ' asset(s) corrected).';
+GO
+
+/* #####################################################################################
    7. sp_FTS11_ResetDatabase - also clear the depreciation run log (FTS11ODRL, FTS11DRL1)
    ##################################################################################### */
 /* Adds 2 lines before the procedure's last END. The rest of the procedure (including any
@@ -2401,6 +2430,8 @@ SELECT DB_NAME() AS [Database],
     CASE WHEN (SELECT COUNT(*) FROM sys.parameters WHERE object_id = OBJECT_ID('dbo.sp_FTS11_PrepareJEPreview')) = 29 THEN 'OK' ELSE 'MISSING' END AS [5 JE Preview],
     CASE WHEN OBJECT_DEFINITION(OBJECT_ID('dbo.sp_FTS11_GenerateDeprn')) LIKE '%2026-11-22%' THEN 'OK' ELSE 'MISSING' END AS [6 Missing Check],
     CASE WHEN OBJECT_DEFINITION(OBJECT_ID('dbo.sp_FTS11_GenerateFAM1')) LIKE '%every asset of the document%' THEN 'OK' ELSE 'MISSING' END AS [6b Location Qty],
+    CASE WHEN EXISTS (SELECT 1 FROM sys.columns c JOIN sys.types t ON t.user_type_id = c.user_type_id
+                      WHERE c.object_id = OBJECT_ID('dbo.FTS11OFAM') AND c.name = 'SQuantity' AND t.name = 'numeric') THEN 'OK' ELSE 'MISSING' END AS [6c Qty Decimals],
     CASE WHEN OBJECT_DEFINITION(OBJECT_ID('dbo.sp_FTS11_ResetDatabase')) LIKE '%FTS11DRL2%' THEN 'OK' ELSE 'MISSING' END AS [7 Reset DB],
     CASE WHEN COL_LENGTH('dbo.FTS11OADM','U_PrjCapt') IS NOT NULL THEN 'OK' ELSE 'MISSING' END AS [8 Project Caption],
     CASE WHEN (SELECT COUNT(*) FROM dbo.FTS11OADM WHERE ISNULL(U_PrjCapt,'') <> '' AND ISNULL(U_Ocr1Capt,'') <> '' AND ISNULL(U_Ocr2Capt,'') <> '' AND ISNULL(U_Ind1Capt,'') <> '') > 0 THEN 'OK' ELSE 'MISSING' END AS [9 Kossan Captions];

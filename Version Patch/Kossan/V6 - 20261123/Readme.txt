@@ -67,6 +67,11 @@ WHAT'S NEW FOR KOSSAN
    An asset missing its quantity got no journal line from later documents (e.g. Adjust Acc. Depr), so
    they did not show in its Trans. Log. Repair existing cases with "Optional - Repair location quantity
    (FTS11FAM1).sql" (lists first), then cancel and re-enter those documents.
+12. Quantities with decimals (e.g. 0.5): the asset's current quantity (SQuantity) is stored with decimals
+   (part 6c). On databases where it was a whole number, an asset with 0.5 left showed 0 - Run Depreciation
+   skipped it and it could not be picked on Write Off / Disposal / Correction / Transfer / Reclass lines.
+   Older Kossan databases usually have it with decimals already; then part 6c changes nothing.
+   To enter quantities with decimals, set General Settings > Quantity Decimals to 1 or more.
 
 
 HOW TO INSTALL
@@ -96,7 +101,7 @@ Step 3 - Database patch (every Kossan company FA database)
          audit columns. If Kossan's server copy has extra changes, merge them back from Step 1.
        "sp_FTS11_RegenerateView updated" - G/L account lists now show all postable accounts.
          Open Company Setup and Save once to refresh the account lists.
-   - Kossan database already patched with V6 before: run the whole script again (adds part 6b and turns
+   - Kossan database already patched with V6 before: run the whole script again (adds parts 6b and 6c and turns
      the missing depreciation check off), then "Optional - Repair Document No 0.sql" and
      "Optional - Repair location quantity (FTS11FAM1).sql" (both list first).
    - Part 9 sets the Company Setup captions Plant / Project Code / Department / Area Code (only where
@@ -167,7 +172,7 @@ IF SOMETHING GOES WRONG
 
 FILES IN THIS PATCH
 -------------------
-Run this Script at your FA DB to patch.sql                   - database patch (parts 0-9 in one file)
+Run this Script at your FA DB to patch.sql                   - database patch (parts 0-9, 6b, 6c in one file)
 Optional - Check missing depreciation before patch (read-only).sql
 Optional - Turn off missing depreciation check.sql            - for databases patched with V6 before 04/12/2026
 Optional - Repair Document No 0.sql                          - sets Document No. = DocEntry where it is 0 (lists first)
