@@ -70,6 +70,12 @@ WHAT'S NEW IN V6
    Revalue), so they did not show in its Trans. Log. Repair existing cases with
    "Optional - Repair location quantity (FTS11FAM1).sql" (lists first), then cancel and re-enter those
    documents.
+10. Quantities with decimals (e.g. 0.5): the asset's current quantity (SQuantity) was stored as a whole
+   number, so an asset with 0.5 left showed 0 - Run Depreciation skipped it and it could not be picked on
+   Write Off / Disposal / Correction Out / Transferred Out / Reclassed Out lines (1.5 showed 1). Part 6c of the
+   database script stores it with decimals and recalculates it for every asset.
+   To enter quantities with decimals, set General Settings > Quantity Decimals to 1 or more (default 0 =
+   whole numbers only; Data Import then rejects 0.5).
 
 
 HOW TO INSTALL
@@ -99,7 +105,7 @@ Step 3 - Database patch (every company FA database)
    - Safe to run again.
    - If you see "This is not a Fixed Asset company database", you picked the wrong
      database. Nothing was changed. Ignore any other errors listed after it.
-   - Database already patched with V6 before 04/12/2026: run the whole script again (adds part 6b),
+   - Database already patched with V6 before 08/12/2026: run the whole script again (adds parts 6b and 6c),
      then "Optional - Repair location quantity (FTS11FAM1).sql". Or, for the missing depreciation check only, run
      "Optional - Turn off missing depreciation check.sql" on it (or run the whole patch again).
    - Parts 5 and 6 replace sp_FTS11_PrepareJEPreview and sp_FTS11_GenerateDeprn with the
@@ -168,7 +174,7 @@ IF SOMETHING GOES WRONG
 
 FILES IN THIS PATCH
 -------------------
-Run this Script at your FA DB to patch.sql                   - database patch (parts 0-8 in one file)
+Run this Script at your FA DB to patch.sql                   - database patch (parts 0-8, 6b, 6c in one file)
 Optional - Check missing depreciation before patch (read-only).sql
 Optional - Turn off missing depreciation check.sql            - for databases patched with V6 before 04/12/2026
 Optional - Repair Document No 0.sql                          - sets Document No. = DocEntry where it is 0 (lists first)
