@@ -19,6 +19,7 @@
      6. sp_FTS11_GenerateDeprn V6 ("Missing depreciation" check included but turned OFF)
      6b. Location quantity for every asset of a document  (sp_FTS11_GenerateFAM1)
      6c. Asset's current quantity (SQuantity) with decimals, e.g. 0.5
+     6d. Location codes longer than 8 characters (FTS11FAM1, depreciation, journal)
      7. Reset Database also clears the run log            (sp_FTS11_ResetDatabase, lines added)
      8. Company Setup: Project caption                    (FTS11OADM.U_PrjCapt)
      9. Kossan captions in Company Setup                  (Plant, Project Code, Department, Area Code)
@@ -1818,7 +1819,7 @@ AS BEGIN
 	DECLARE @AnnualRnd CHAR(1)		-- Y: Accumulate annual depreciation differences to last period of the year
 	DECLARE @SumDec INT				-- Amount Decimal Points
 	DECLARE @DeprSalv CHAR(1)		-- Include Salvage Value (Min NBV) into Depreciation Calculation Y: Yes, N: No
-	DECLARE @Location NVARCHAR(8)
+	DECLARE @Location NVARCHAR(100)
 	DECLARE @LineNum INT
 	DECLARE @Quantity NUMERIC(19,6)
 	DECLARE @TotalQuantity NUMERIC(19,6)
@@ -2348,6 +2349,47 @@ PRINT DB_NAME() + ': SQuantity recalculated (' + CAST(@@ROWCOUNT AS NVARCHAR(10)
 GO
 
 /* #####################################################################################
+   6d. Location codes longer than 8 characters
+   ##################################################################################### */
+/* FTS11FAM1.Location (location quantity) was NVARCHAR(8), while location codes are NVARCHAR(100)
+   everywhere else. With a longer code (e.g. '4F-OF0001') saving or importing an asset failed with
+   "String or binary data would be truncated ... FTS11FAM1, column 'Location'".
+   sp_FTS11_GenerateDeprn and sp_FTS11_GenerateJDT1 also held the code in an NVARCHAR(8) variable,
+   which cuts it off without an error (wrong location on journal lines; depreciation could loop).
+   Now NVARCHAR(100). Only that one declaration is changed in the procedures. Safe to run again. */
+IF EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('dbo.FTS11FAM1') AND name = 'Location' AND max_length < 200)
+BEGIN
+    DECLARE @pk SYSNAME = (SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID('dbo.FTS11FAM1') AND type = 'PK');
+    IF @pk IS NOT NULL EXEC (N'ALTER TABLE dbo.FTS11FAM1 DROP CONSTRAINT ' + @pk);
+    ALTER TABLE dbo.FTS11FAM1 ALTER COLUMN Location NVARCHAR(100) NOT NULL;
+    EXEC (N'ALTER TABLE dbo.FTS11FAM1 ADD CONSTRAINT ' + 'KFTS11FAM1_PR' + N' PRIMARY KEY CLUSTERED (FAKey, Location)');
+    PRINT DB_NAME() + ': FTS11FAM1.Location changed to NVARCHAR(100).';
+END
+GO
+DECLARE @p SYSNAME, @def NVARCHAR(MAX), @pos INT;
+DECLARE pc CURSOR LOCAL FAST_FORWARD FOR SELECT name FROM (VALUES ('sp_FTS11_GenerateDeprn'), ('sp_FTS11_GenerateJDT1')) v(name);
+OPEN pc; FETCH pc INTO @p;
+WHILE @@FETCH_STATUS = 0
+BEGIN
+    SET @def = OBJECT_DEFINITION(OBJECT_ID('dbo.' + @p));
+    IF @def LIKE '%DECLARE @Location NVARCHAR(8)%'
+    BEGIN
+        SET @pos = PATINDEX('%CREATE%PROC%' + @p + '%', @def);
+        IF @pos > 0
+        BEGIN
+            SET @def = STUFF(@def, @pos, 6, 'ALTER');
+            SET @def = REPLACE(@def, 'DECLARE @Location NVARCHAR(8)', 'DECLARE @Location NVARCHAR(100)');
+            EXEC (@def);
+            PRINT DB_NAME() + ': ' + @p + ' - location variable changed to NVARCHAR(100).';
+        END
+        ELSE PRINT DB_NAME() + ': ' + @p + ' NOT changed (CREATE PROC not found) - change DECLARE @Location NVARCHAR(8) to NVARCHAR(100) by hand.';
+    END
+    FETCH pc INTO @p;
+END
+CLOSE pc; DEALLOCATE pc;
+GO
+
+/* #####################################################################################
    7. sp_FTS11_ResetDatabase - also clear the depreciation run log (FTS11ODRL, FTS11DRL1)
    ##################################################################################### */
 /* Adds 2 lines before the procedure's last END. The rest of the procedure (including any
@@ -2432,6 +2474,9 @@ SELECT DB_NAME() AS [Database],
     CASE WHEN OBJECT_DEFINITION(OBJECT_ID('dbo.sp_FTS11_GenerateFAM1')) LIKE '%every asset of the document%' THEN 'OK' ELSE 'MISSING' END AS [6b Location Qty],
     CASE WHEN EXISTS (SELECT 1 FROM sys.columns c JOIN sys.types t ON t.user_type_id = c.user_type_id
                       WHERE c.object_id = OBJECT_ID('dbo.FTS11OFAM') AND c.name = 'SQuantity' AND t.name = 'numeric') THEN 'OK' ELSE 'MISSING' END AS [6c Qty Decimals],
+    CASE WHEN (SELECT max_length FROM sys.columns WHERE object_id = OBJECT_ID('dbo.FTS11FAM1') AND name = 'Location') >= 200
+              AND OBJECT_DEFINITION(OBJECT_ID('dbo.sp_FTS11_GenerateDeprn')) NOT LIKE '%@Location NVARCHAR(8)%'
+              AND OBJECT_DEFINITION(OBJECT_ID('dbo.sp_FTS11_GenerateJDT1')) NOT LIKE '%@Location NVARCHAR(8)%' THEN 'OK' ELSE 'MISSING' END AS [6d Location Size],
     CASE WHEN OBJECT_DEFINITION(OBJECT_ID('dbo.sp_FTS11_ResetDatabase')) LIKE '%FTS11DRL2%' THEN 'OK' ELSE 'MISSING' END AS [7 Reset DB],
     CASE WHEN COL_LENGTH('dbo.FTS11OADM','U_PrjCapt') IS NOT NULL THEN 'OK' ELSE 'MISSING' END AS [8 Project Caption],
     CASE WHEN (SELECT COUNT(*) FROM dbo.FTS11OADM WHERE ISNULL(U_PrjCapt,'') <> '' AND ISNULL(U_Ocr1Capt,'') <> '' AND ISNULL(U_Ocr2Capt,'') <> '' AND ISNULL(U_Ind1Capt,'') <> '') > 0 THEN 'OK' ELSE 'MISSING' END AS [9 Kossan Captions];

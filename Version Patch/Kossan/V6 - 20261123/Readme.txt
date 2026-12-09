@@ -72,6 +72,14 @@ WHAT'S NEW FOR KOSSAN
    skipped it and it could not be picked on Write Off / Disposal / Correction / Transfer / Reclass lines.
    Older Kossan databases usually have it with decimals already; then part 6c changes nothing.
    To enter quantities with decimals, set General Settings > Quantity Decimals to 1 or more.
+13. Location codes longer than 8 characters (e.g. 4F-OF0001): saving or importing an asset at such a location
+   failed with "String or binary data would be truncated ... table FTS11FAM1, column 'Location'" (only 8
+   characters were kept there). Depreciation and transaction journals also cut the code to 8 characters
+   without an error. Part 6d allows 100 characters everywhere, and the Location screen now accepts codes up
+   to 100 characters (was 8). The location code is not sent to SAP.
+14. Data Import checks the length of every text value against the database column before saving: a value that
+   is too long now shows e.g. "U_FAName: '...' is too long (150 characters) - maximum 100 characters" for
+   that row, instead of SQL's "String or binary data would be truncated".
 
 
 HOW TO INSTALL
@@ -101,7 +109,7 @@ Step 3 - Database patch (every Kossan company FA database)
          audit columns. If Kossan's server copy has extra changes, merge them back from Step 1.
        "sp_FTS11_RegenerateView updated" - G/L account lists now show all postable accounts.
          Open Company Setup and Save once to refresh the account lists.
-   - Kossan database already patched with V6 before: run the whole script again (adds parts 6b and 6c and turns
+   - Kossan database already patched with V6 before: run the whole script again (adds parts 6b, 6c and 6d and turns
      the missing depreciation check off), then "Optional - Repair Document No 0.sql" and
      "Optional - Repair location quantity (FTS11FAM1).sql" (both list first).
    - Part 9 sets the Company Setup captions Plant / Project Code / Department / Area Code (only where
@@ -172,7 +180,7 @@ IF SOMETHING GOES WRONG
 
 FILES IN THIS PATCH
 -------------------
-Run this Script at your FA DB to patch.sql                   - database patch (parts 0-9, 6b, 6c in one file)
+Run this Script at your FA DB to patch.sql                   - database patch (parts 0-9, 6b-6d in one file)
 Optional - Check missing depreciation before patch (read-only).sql
 Optional - Turn off missing depreciation check.sql            - for databases patched with V6 before 04/12/2026
 Optional - Repair Document No 0.sql                          - sets Document No. = DocEntry where it is 0 (lists first)
