@@ -51,6 +51,7 @@ namespace FT_FixedAsset.Module.Web.Import
         private IObjectSpace os;
         private int qtyDec = DecimalPlaces.DefaultQtyDec, sumDec = DecimalPlaces.DefaultSumDec;
         private readonly Dictionary<string, object> refCache = new Dictionary<string, object>();
+        private Dictionary<string, int> columnSizes;   // "table|column" -> text column size in this company database
 
         public List<ImportResultLine> Results = new List<ImportResultLine>();
         public bool Success { get; private set; }
@@ -657,7 +658,17 @@ namespace FT_FixedAsset.Module.Web.Import
             Type t = Nullable.GetUnderlyingType(m.MemberType) ?? m.MemberType;
             string s = Text(raw);
 
-            if (t == typeof(string)) return s;
+            if (t == typeof(string))
+            {
+                int max = MaxLength(m);
+                if (max > 0 && s.Length > max)
+                {
+                    err = "'" + (s.Length > 40 ? s.Substring(0, 40) + "..." : s) + "' is too long (" + s.Length +
+                          " characters) - maximum " + max + " characters.";
+                    return null;
+                }
+                return s;
+            }
 
             if (typeof(XPBaseObject).IsAssignableFrom(t) || (m.MemberTypeInfo != null && m.MemberTypeInfo.IsPersistent))
             {
@@ -853,6 +864,29 @@ namespace FT_FixedAsset.Module.Web.Import
         {
             SelectedData d = uow.ExecuteQuery(sql);
             return d.ResultSet.Length > 0 && d.ResultSet[0].Rows.Length > 0;
+        }
+
+        /// <summary>Size of the database column a text member is saved to (from this company database), or -1 if unknown.
+        /// Checked before saving so a value that is too long gives a clear row error instead of SQL's "String or binary data would be truncated".</summary>
+        private int MaxLength(IMemberInfo m)
+        {
+            try
+            {
+                if (columnSizes == null)
+                {
+                    columnSizes = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                    SelectedData d = uow.ExecuteQuery("SELECT TABLE_NAME, COLUMN_NAME, CHARACTER_MAXIMUM_LENGTH FROM INFORMATION_SCHEMA.COLUMNS " +
+                                                      "WHERE TABLE_SCHEMA = 'dbo' AND CHARACTER_MAXIMUM_LENGTH > 0");
+                    foreach (SelectStatementResultRow r in d.ResultSet[0].Rows)
+                        columnSizes[Convert.ToString(r.Values[0]) + "|" + Convert.ToString(r.Values[1])] = Convert.ToInt32(r.Values[2]);
+                }
+                var ci = uow.Dictionary.QueryClassInfo(m.Owner.Type);
+                var xm = ci == null ? null : ci.FindMember(m.Name);
+                if (xm == null || !xm.IsPersistent || xm.Owner == null || xm.Owner.Table == null) return -1;
+                int size;
+                return columnSizes.TryGetValue(xm.Owner.Table.Name + "|" + xm.MappingField, out size) ? size : -1;
+            }
+            catch { return -1; }
         }
 
         /// <summary>Runs a notice procedure; returns its error messages (first result set, code &lt;&gt; 0).</summary>

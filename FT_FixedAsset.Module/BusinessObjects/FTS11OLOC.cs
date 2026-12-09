@@ -169,7 +169,7 @@ namespace FT_FixedAsset.Module.BusinessObjects
         [XafDisplayName("Code"), ToolTip("Code")]
         [Index(10), VisibleInListView(true), VisibleInDetailView(true), VisibleInLookupListView(true)]
         [RuleRequiredField(DefaultContexts.Save), RuleUniqueValue(DefaultContexts.Save)]
-        [Size(8)]
+        [Size(100)]   // was 8 (2023, to match FTS11FAM1.Location); FTS11FAM1 is 100 since V6 part 6d
         public string Code
         {
             get { return _Code; }
